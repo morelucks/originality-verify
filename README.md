@@ -38,6 +38,21 @@ app/
     scoring.py       banding
 ```
 
+## Deployment
+
+- **Frontend (static)**: live at https://morelucks.github.io/originality-verify/
+  (built from the `gh-pages` branch). On first use, paste your API's base URL
+  into the "API base URL" field in the header and click **Set API**.
+- **API**: the frontend is also served by the API itself at `/` and `/ui`, so
+  one deployment gives you both, pre-wired with the same-origin default.
+  - **Render** (what Intelliscan itself uses): the repo has a `render.yaml`;
+    create a new Web Service pointing at the repo and it configures itself.
+    Set a generated `JWT_SECRET`; upgrade `DATABASE_URL` to managed Postgres
+    for anything beyond a demo.
+  - **Docker**: `docker build -t originality-verify . && docker run -p 8000:8000 -e JWT_SECRET=$(openssl rand -hex 32) originality-verify`
+- **CI**: GitHub Actions runs the full test suite on every push
+  (`.github/workflows/ci.yml`).
+
 ## Quick start
 
 ```bash

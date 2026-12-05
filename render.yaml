@@ -1,0 +1,15 @@
+# Deploy the API (frontend is served by the API at / once deployed).
+# Create a Web Service on Render (https://render.com) pointing at this repo.
+services:
+  - type: web
+    name: originality-verify
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true          # Render generates a strong secret
+      - key: DATABASE_URL
+        value: sqlite:///./data/app.db   # swap for a managed Postgres on production
