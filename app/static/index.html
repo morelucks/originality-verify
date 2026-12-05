@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Originality Verify</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8;
+          --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --accent:#38bdf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header .spacer { flex:1; }
+  main { max-width:900px; margin:0 auto; padding:24px 16px 80px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:16px; }
+  .card h2 { margin:0 0 12px; font-size:15px; color:var(--accent); text-transform:uppercase; letter-spacing:.05em; }
+  input, button, select, textarea { font:inherit; }
+  input, textarea { width:100%; padding:10px; margin:4px 0 12px; background:#0b1220; color:var(--text); border:1px solid var(--border); border-radius:8px; }
+  button { background:var(--accent); color:#082032; border:0; border-radius:8px; padding:10px 18px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:180px; }
+  .msg { padding:10px 14px; border-radius:8px; margin:8px 0; font-size:14px; }
+  .msg.err { background:rgba(239,68,68,.15); border:1px solid var(--red); }
+  .msg.ok { background:rgba(34,197,94,.12); border:1px solid var(--green); }
+  .band { display:inline-block; padding:4px 14px; border-radius:999px; font-weight:700; font-size:13px; }
+  .band.GREEN { background:rgba(34,197,94,.15); color:var(--green); border:1px solid var(--green); }
+  .band.AMBER { background:rgba(245,158,11,.15); color:var(--amber); border:1px solid var(--amber); }
+  .band.RED { background:rgba(239,68,68,.15); color:var(--red); border:1px solid var(--red); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; }
+  .match { border-left:3px solid var(--red); padding:8px 12px; margin:8px 0; background:#0b1220; border-radius:0 8px 8px 0; }
+  .match.para { border-left-color:var(--amber); }
+  .match .src { color:var(--muted); font-size:12px; margin-top:6px; }
+  .score { font-size:32px; font-weight:800; }
+  nav { display:flex; gap:4px; flex-wrap:wrap; }
+  nav button { background:transparent; color:var(--muted); border:0; padding:8px 12px; border-radius:8px; }
+  nav button.active { background:var(--card); color:var(--text); }
+  .kv { display:grid; grid-template-columns:140px 1fr; gap:6px 12px; font-size:14px; }
+  .kv b { color:var(--muted); font-weight:600; }
+  .hidden { display:none; }
+  footer { text-align:center; color:var(--muted); font-size:12px; padding:20px; border-top:1px solid var(--border); }
+  .qr { background:#fff; padding:10px; border-radius:8px; display:inline-block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡 Originality Verify</h1>
+  <nav id="nav"></nav>
+  <span class="spacer"></span>
+  <input id="apiBase" style="width:220px" placeholder="API base URL">
+  <button class="ghost" onclick="saveApi()">Set API</button>
+</header>
+<main id="view"></main>
+<footer>Originality Verify MVP — independent originality & AI-writing verification. GREEN means no significant match was found in available sources, not that none exists anywhere.</footer>
+
+<script>
+let API = localStorage.getItem("apiBase") || location.origin;
+let TOKEN = localStorage.getItem("token") || "";
+let USER = JSON.parse(localStorage.getItem("user") || "null");
+
+const $ = s => document.querySelector(s);
+const view = $("#view");
+const apiBaseEl = $("#apiBase");
+apiBaseEl.value = API;
+
+function saveApi() {
+  API = apiBaseEl.value.replace(/\/+$/, "");
+  localStorage.setItem("apiBase", API);
+  render();
+}
+const url = p => API + p;
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({"Content-Type": "application/x-www-form-urlencoded"},
+    TOKEN ? {"Authorization": "Bearer " + TOKEN} : {});
+  const r = await fetch(url(path), Object.assign({headers}, opts));
+  let body = {};
+  try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(body.detail || r.status);
+  return body;
+}
+
+function msg(text, ok) {
+  return `<div class="msg ${ok ? "ok" : "err"}">${text}</div>`;
+}
+function esc(s) { return String(s || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+// ---------------- navigation
+const pages = [
+  ["verify", "Verify", pageVerify],
+  ["login", "Account", pageAuth],
+  ["submit", "Submit work", pageSubmit],
+  ["report", "My reports", pageReports],
+  ["corpus", "Corpus", pageCorpus],
+  ["review", "Review", pageReview],
+  ["audit", "Audit", pageAudit],
+];
+let current = "verify";
+
+function render() {
+  const nav = $("#nav");
+  nav.innerHTML = "";
+  pages.forEach(([id, label]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.className = id === current ? "active" : "";
+    b.onclick = () => { current = id; render(); };
+    nav.appendChild(b);
+  });
+  if (USER) {
+    const out = document.createElement("span");
+    out.style.cssText = "display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px";
+    out.innerHTML = esc(USER.email) + " (" + esc(USER.role) + ")";
+    const btn = document.createElement("button");
+    btn.className = "ghost"; btn.textContent = "Sign out";
+    btn.onclick = () => { TOKEN = ""; USER = null; localStorage.clear(); render(); };
+    nav.appendChild(out); nav.appendChild(btn);
+  }
+  view.innerHTML = "";
+  pages.find(p => p[0] === current)[2]().catch(e => view.innerHTML += msg(esc(e.message)));
+}
+
+// ---------------- public verify
+async function pageVerify() {
+  view.innerHTML = `
+    <div class="card">
+      <h2>Verify a certificate</h2>
+      <p style="color:var(--muted);font-size:14px">Enter a certificate ID (e.g. ISV-8B78D8CF). Public record only — the document is never shown.</p>
+      <input id="cid" placeholder="ISV-XXXXXXXX">
+      <button onclick="doVerify()">Verify</button>
+      <div id="vres"></div>
+    </div>`;
+}
+async function doVerify() {
+  const res = $("#vres");
+  try {
+    const r = await fetch(url("/verify/" + $("#cid").value.trim()));
+    const b = await r.json();
+    if (!b.found) { res.innerHTML = msg("No valid certificate found for this ID.", false); return; }
+    res.innerHTML = msg("Valid certificate ✓", true) + `
+      <div class="kv" style="margin-top:10px">
+        <b>Certificate ID</b><span>${esc(b.cert_id)}</span>
+        <b>Holder</b><span>${esc(b.holder_name)}</span>
+        <b>Institution</b><span>${esc(b.institution || "—")}</span>
+        <b>Work</b><span>${esc(b.title)}</span>
+        <b>Result</b><span><span class="band ${b.result}">${b.result}</span> (similarity ${b.similarity_score}%)</span>
+        <b>Issued</b><span>${esc(new Date(b.issued_at).toLocaleString())}</span>
+      </div>`;
+    const qr = await (await fetch(url("/verify/" + b.cert_id + "/qr"))).json();
+    if (qr.qr_png_b64) res.innerHTML += `<div class="qr" style="margin-top:12px"><img src="data:image/png;base64,${qr.qr_png_b64}" width="160"></div>`;
+  } catch (e) { res.innerHTML = msg("Cannot reach API: " + esc(e.message), false); }
+}
+
+// ---------------- auth
+function pageAuth() {
+  view.innerHTML = `
+    <div class="row">
+    <div class="card"><h2>Sign in</h2>
+      <input id="li_e" placeholder="email">
+      <input id="li_p" type="password" placeholder="password">
+      <button onclick="doLogin()">Sign in</button>
+      <div id="li_msg"></div>
+    </div>
+    <div class="card"><h2>Create account</h2>
+      <input id="su_e" placeholder="email">
+      <input id="su_p" type="password" placeholder="password">
+      <input id="su_n" placeholder="full name">
+      <input id="su_i" placeholder="institution">
+      <select id="su_r"><option value="student">student</option><option value="reviewer">reviewer</option></select>
+      <button onclick="doSignup()">Create</button>
+      <div id="su_msg"></div>
+    </div></div>`;
+  const [e, p] = [$("#li_e"), $("#li_p")];
+}
+async function doLogin() {
+  try {
+    const b = await api("/auth/login", {method: "POST",
+      body: `email=${encodeURIComponent($("#li_e").value)}&password=${encodeURIComponent($("#li_p").value)}`});
+    TOKEN = b.token; localStorage.setItem("token", TOKEN);
+    USER = {email: $("#li_e").value, role: b.role};
+    localStorage.setItem("user", JSON.stringify(USER));
+    current = "submit"; render();
+  } catch (e) { $("#li_msg").innerHTML = msg(esc(e.message)); }
+}
+async function doSignup() {
+  try {
+    const b = await api("/auth/signup", {method: "POST",
+      body: `email=${encodeURIComponent($("#su_e").value)}&password=${encodeURIComponent($("#su_p").value)}&full_name=${encodeURIComponent($("#su_n").value)}&institution=${encodeURIComponent($("#su_i").value)}&role=${$("#su_r").value}`});
+    TOKEN = b.token; localStorage.setItem("token", TOKEN);
+    USER = {email: $("#su_e").value, role: b.role};
+    localStorage.setItem("user", JSON.stringify(USER));
+    current = "submit"; render();
+  } catch (e) { $("#su_msg").innerHTML = msg(esc(e.message)); }
+}
+
+// ---------------- submit
+async function pageSubmit() {
+  view.innerHTML = `
+    <div class="card"><h2>Submit work for verification</h2>
+      <input type="file" id="file" accept=".txt,.md,.pdf">
+      <button id="upbtn" onclick="doUpload()">Upload & analyze</button>
+      <div id="up_msg"></div>
+      <div id="up_res"></div>
+    </div>`;
+}
+async function doUpload() {
+  const f = $("#file").files[0];
+  if (!f) { $("#up_msg").innerHTML = msg("Choose a file first (.txt, .md, .pdf)", false); return; }
+  const fd = new FormData(); fd.append("file", f);
+  const btn = $("#upbtn"); btn.disabled = true; btn.textContent = "Analyzing…";
+  try {
+    const r = await fetch(url("/submissions"), {
+      method: "POST", headers: {"Authorization": "Bearer " + TOKEN}, body: fd});
+    const b = await r.json();
+    if (!r.ok) throw new Error(b.detail || r.status);
+    $("#up_res").innerHTML = resultCard(b);
+    await pageReports();
+    view.insertAdjacentHTML("afterbegin", resultCard(b));
+  } catch (e) {
+    $("#up_msg").innerHTML = msg(esc(e.message));
+  } finally { btn.disabled = false; btn.textContent = "Upload & analyze"; }
+}
+function resultCard(b) {
+  return `<div class="card">
+    <h2>Result — ${esc(b.filename)}</h2>
+    <p><span class="band ${b.band}">${b.band}</span></p>
+    <div class="row">
+      <div><div class="score">${b.similarity_score}%</div>similarity</div>
+      <div><div class="score">${b.verbatim_score}%</div>verbatim</div>
+      <div><div class="score">${b.paraphrase_score}%</div>paraphrase</div>
+      <div><div class="score">${b.ai_score}</div>AI-writing (advisory)</div>
+    </div>
+    <p style="color:var(--muted);font-size:13px">Full passage-by-passage detail under <b>My reports → #${b.id}</b>.</p>
+  </div>`;
+}
+
+// ---------------- reports
+async function pageReports() {
+  const subs = await api("/submissions");
+  view.innerHTML = `<div class="card"><h2>My submissions</h2>
+    <table><tr><th>#</th><th>File</th><th>Band</th><th>Similarity</th><th>AI</th><th>Status</th><th></th></tr>
+    ${subs.map(s => `<tr><td>${s.id}</td><td>${esc(s.filename)}</td>
+      <td><span class="band ${s.band}">${s.band}</span></td>
+      <td>${s.similarity_score}%</td><td>${s.ai_score}</td><td>${s.status}</td>
+      <td><button class="ghost" onclick="showReport(${s.id})">Report</button></td></tr>`).join("")}
+    </table><div id="rep"></div></div>`;
+}
+async function showReport(id) {
+  const b = await api(`/submissions/${id}/report`);
+  const m = b.report.similarity.matches;
+  const ai = b.report.ai;
+  $("#rep").innerHTML = `
+    <div class="row" style="margin-top:14px">
+    <div class="card" style="flex:2"><h2>Flagged passages (${m.length})</h2>
+      ${m.length ? m.map(x => `
+        <div class="match ${x.match_type === "paraphrase" ? "para" : ""}">
+          <b>${x.match_type}</b> (${Math.round(x.overlap * 100)}% overlap, ${x.matched_words} words)
+          <div>${esc(x.sentence)}</div>
+          <div class="src">↳ source: ${esc(x.source_title)} — “${esc(x.source_sentence)}”</div>
+        </div>`).join("") : "<p style='color:var(--muted)'>No matches found.</p>"}
+    </div>
+    <div class="card" style="flex:1"><h2>AI-writing signals</h2>
+      <p class="score" style="font-size:26px">${ai.ai_score}</p>
+      <ul style="font-size:13px;color:var(--muted)">${(ai.signals || []).map(s => `<li>${esc(s)}</li>`).join("")}</ul>
+      <div class="kv"><b>burstiness</b><span>${ai.burstiness ?? "—"}</span><b>stock phrases</b><span>${ai.stock_phrase_density}/100w</span><b>lexical diversity</b><span>${ai.ttr ?? "—"}</span></div>
+    </div></div>`;
+}
+
+// ---------------- corpus (reviewer)
+async function pageCorpus() {
+  if (!USER || USER.role !== "reviewer") { view.innerHTML = msg("Reviewer sign-in required.", false); return; }
+  view.innerHTML = `<div class="card"><h2>Add reference document</h2>
+    <input id="c_t" placeholder="title"><textarea id="c_x" rows="8" placeholder="full text of the source document"></textarea>
+    <input id="c_i" placeholder="institution (optional, blank = global)">
+    <button onclick="doCorpus()">Add to corpus</button><div id="c_msg"></div></div>`;
+}
+async function doCorpus() {
+  try {
+    await api("/corpus", {method: "POST",
+      body: `title=${encodeURIComponent($("#c_t").value)}&text=${encodeURIComponent($("#c_x").value)}&institution=${encodeURIComponent($("#c_i").value)}`});
+    $("#c_msg").innerHTML = msg("Added ✓", true);
+  } catch (e) { $("#c_msg").innerHTML = msg(esc(e.message)); }
+}
+
+// ---------------- review
+async function pageReview() {
+  if (!USER || USER.role !== "reviewer") { view.innerHTML = msg("Reviewer sign-in required.", false); return; }
+  const q = await api("/review/queue");
+  view.innerHTML = `<div class="card"><h2>Review queue</h2>
+    <table><tr><th>#</th><th>File</th><th>Holder</th><th>Band</th><th>Sim%</th><th>AI</th><th></th></tr>
+    ${q.map(s => `<tr><td>${s.id}</td><td>${esc(s.filename)}</td><td>${esc(s.holder)}</td>
+      <td><span class="band ${s.band}">${s.band}</span></td><td>${s.similarity_score}</td><td>${s.ai_score}</td>
+      <td><button onclick="decide(${s.id},'approve')">Approve</button>
+          <button class="ghost" onclick="decide(${s.id},'reject')">Reject</button></td></tr>`).join("") || "<tr><td colspan=7 style='color:var(--muted)'>Queue empty.</td></tr>"}
+    </table><div id="d_msg"></div></div>`;
+}
+async function decide(id, d) {
+  try {
+    const b = await api(`/submissions/${id}/decision`, {method: "POST", body: `decision=${d}`});
+    $("#d_msg").innerHTML = msg(d === "approve" ? `Approved. Certificate: <b>${esc(b.cert_id)}</b>` : "Rejected.", true);
+    setTimeout(pageReview, 1200);
+  } catch (e) { $("#d_msg").innerHTML = msg(esc(e.message)); }
+}
+
+// ---------------- audit
+async function pageAudit() {
+  if (!USER || USER.role !== "reviewer") { view.innerHTML = msg("Reviewer sign-in required.", false); return; }
+  const [chain, log] = await Promise.all([api("/audit/verify"), api("/audit")]);
+  view.innerHTML = `<div class="card"><h2>Audit trail</h2>
+    ${chain.chain_valid ? msg(`Hash chain valid ✓ — ${chain.entries} entries, unbroken`, true)
+                        : msg("CHAIN INVALID — records may have been tampered with", false)}
+    <table><tr><th>#</th><th>Time</th><th>Actor</th><th>Action</th><th>prev→entry hash</th></tr>
+    ${log.map(e => `<tr><td>${e.id}</td><td>${new Date(e.ts).toLocaleString()}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td>
+      <td style="font-family:monospace;font-size:11px">${e.prev_hash}→${e.entry_hash}</td></tr>`).join("")}
+    </table></div>`;
+}
+
+render();
+</script>
+</body>
+</html>
