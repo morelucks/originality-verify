@@ -1,0 +1,102 @@
+# Originality Verify (MVP)
+
+An independent originality and AI-writing verification service, modelled on the
+[Intelliscan Verify](https://verify.intelliscan.africa/) method and built as a
+FastAPI monolith.
+
+## What it does
+
+- **Document upload** — `.txt`, `.md`, `.pdf` (up to 10 MB). The references/bibliography
+  section is stripped automatically so proper citation never raises the score.
+- **Similarity detection** — sentences are segmented and matched against a reference
+  corpus using overlapping 4-word **shingles** (verbatim) and **term-frequency cosine**
+  (paraphrase), with each flagged passage reported next to its source.
+- **AI-writing heuristics** — burstiness (sentence-length variation), stock-phrase
+  density, and lexical diversity produce an advisory 0-100 score with reasons listed.
+- **Banded report** — GREEN (≤ 20% similarity) / AMBER (≤ 32%) / RED, with every match
+  highlighted and an explanation of the banding.
+- **Hash-chained audit log** — every action (signup, upload, decision, certificate,
+  verification) is appended to a tamper-evident chain where each entry hashes the previous.
+- **QR-verifiable certificates** — approved work gets a certificate ID and QR code;
+  anyone can verify it at the public `/verify/{cert_id}` endpoint, which never exposes
+  the document, only the public record.
+
+## Architecture
+
+```
+app/
+  main.py            FastAPI app: auth, uploads, review, certificates, public verify
+  models.py          SQLAlchemy models (User, CorpusDoc, Submission, Certificate, AuditEntry)
+  audit.py           hash-chained audit log (SHA-256)
+  auth.py            bcrypt + JWT
+  certificates.py    certificate issuance + QR
+  engine/
+    parser.py        text extraction, references stripping
+    segmentation.py  sentences, shingles, TF vectors, cosine/jaccard
+    similarity.py    verbatim + paraphrase matching
+    ai_writing.py    AI-writing heuristics
+    scoring.py       banding
+```
+
+## Quick start
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# optional demo reviewer + corpus
+python seed.py
+
+uvicorn app.main:app --reload
+```
+
+Swagger docs at `http://localhost:8000/docs`.
+
+## API walkthrough
+
+```bash
+# student signs up (gets a JWT)
+curl -X POST http://localhost:8000/auth/signup \
+  -d "email=me@example.edu&password=pw123456&full_name=Jane Doe&institution=Demo University"
+
+# reviewer seeds the reference corpus
+curl -X POST http://localhost:8000/corpus -H "Authorization: Bearer $REVIEWER_TOKEN" \
+  -d "title=My Source Paper&text=... text of the source ..."
+
+# student uploads a document
+curl -X POST http://localhost:8000/submissions -H "Authorization: Bearer $STUDENT_TOKEN" \
+  -F "file=@thesis.txt"
+
+# read the banded report
+curl http://localhost:8000/submissions/1/report -H "Authorization: Bearer $STUDENT_TOKEN"
+
+# reviewer approves (GREEN/AMBER only) -> certificate issued
+curl -X POST http://localhost:8000/submissions/1/decision \
+  -H "Authorization: Bearer $REVIEWER_TOKEN" -d "decision=approve"
+
+# anyone can verify the certificate, no auth needed
+curl http://localhost:8000/verify/ISV-XXXXXXXX
+```
+
+## Tests
+
+```bash
+pytest -q
+```
+
+Covers the engine (verbatim, paraphrase, no-match, bands, AI heuristics) and the API
+(signup/login, upload+analysis, report, review queue, approval, certificate verification,
+audit-chain integrity, authorization rules, RED cannot be approved).
+
+## Honest limits (same as the real thing)
+
+- A GREEN result means no significant match was found in the sources available, not
+  that none exists anywhere.
+- Similarity is not plagiarism — quoted and cited material can match; that's why a
+  human reviews AMBER cases.
+- AI-writing detection is probabilistic and advisory by default.
+
+## License
+
+MIT

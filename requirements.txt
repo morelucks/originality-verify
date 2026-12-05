@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+python-multipart
+sqlalchemy
+pydantic
+pypdf
+qrcode
+python-jose[cryptography]
+bcrypt
+httpx
+pytest
+pillow
