@@ -24,25 +24,40 @@ FastAPI monolith.
 ## Architecture
 
 ```
-app/
-  main.py            FastAPI app: auth, uploads, review, certificates, public verify
-  models.py          SQLAlchemy models (User, CorpusDoc, Submission, Certificate, AuditEntry)
-  audit.py           hash-chained audit log (SHA-256)
-  auth.py            bcrypt + JWT
-  certificates.py    certificate issuance + QR
-  engine/
-    parser.py        text extraction, references stripping
-    segmentation.py  sentences, shingles, TF vectors, cosine/jaccard
-    similarity.py    verbatim + paraphrase matching
-    ai_writing.py    AI-writing heuristics
-    scoring.py       banding
+backend/                 FastAPI service (Python)
+  app/
+    main.py            API + serves the frontend at / and /ui
+    models.py          SQLAlchemy models (User, CorpusDoc, Submission, Certificate, AuditEntry)
+    audit.py           hash-chained audit log (SHA-256)
+    auth.py            bcrypt + JWT
+    certificates.py    certificate issuance + QR
+    engine/
+      parser.py        text extraction, references stripping
+      segmentation.py  sentences, shingles, TF vectors, cosine/jaccard
+      similarity.py    verbatim + paraphrase matching
+      ai_writing.py    AI-writing heuristics
+      scoring.py       banding
+  tests/              engine + API test suite
+  seed.py             demo reviewer + reference corpus
+  requirements.txt
+  pytest.ini
+
+frontend/               Single-page app (vanilla JS, no build step)
+  index.html           served by the backend at /, or deployed standalone
+                       (GitHub Pages / Netlify / any static host) — set the
+                       backend's base URL in the header field
 ```
+
+The frontend and backend are fully decoupled: the SPA talks to the API over
+HTTP with CORS enabled, so each can be deployed and scaled independently.
 
 ## Deployment
 
 - **Frontend (static)**: live at https://morelucks.github.io/originality-verify/
-  (built from the `gh-pages` branch). On first use, paste your API's base URL
-  into the "API base URL" field in the header and click **Set API**.
+  (built from `frontend/` on `master` via GitHub Pages). On first use, paste your
+  API's base URL into the "API base URL" field in the header and click **Set API**.
+  Any other static host (Netlify, Vercel, Cloudflare Pages) can serve
+  `frontend/index.html` the same way.
 - **API**: the frontend is also served by the API itself at `/` and `/ui`, so
   one deployment gives you both, pre-wired with the same-origin default.
   - **Render** (what Intelliscan itself uses): the repo has a `render.yaml`;
@@ -56,6 +71,8 @@ app/
 ## Quick start
 
 ```bash
+git clone https://github.com/morelucks/originality-verify.git
+cd originality-verify/backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -66,7 +83,8 @@ python seed.py
 uvicorn app.main:app --reload
 ```
 
-Swagger docs at `http://localhost:8000/docs`.
+Swagger docs at `http://localhost:8000/docs`; the frontend is served at
+`http://localhost:8000/` (and `/ui`).
 
 ## API walkthrough
 
@@ -97,7 +115,7 @@ curl http://localhost:8000/verify/ISV-XXXXXXXX
 ## Tests
 
 ```bash
-pytest -q
+cd backend && pytest -q
 ```
 
 Covers the engine (verbatim, paraphrase, no-match, bands, AI heuristics) and the API

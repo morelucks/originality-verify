@@ -320,6 +320,14 @@ async function pageAudit() {
 }
 
 render();
+
+// On GitHub Pages there is no API behind the same origin — prompt for one.
+if (location.hostname.endsWith("github.io") && !localStorage.getItem("apiBase")) {
+  view.insertAdjacentHTML("afterbegin",
+    `<div class="msg err">This static site has no API behind it. Enter your API's base URL
+     (e.g. https://originality-verify-api.onrender.com) in the "API base URL" field above
+     and click <b>Set API</b>.</div>`);
+}
 </script>
 </body>
 </html>

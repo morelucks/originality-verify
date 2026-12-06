@@ -230,13 +230,17 @@ def health():
 
 
 # ---------------------------------------------------------------- frontend
-STATIC_DIR = Path(__file__).parent / "static"
-app.mount("/ui", StaticFiles(directory=STATIC_DIR, html=True), name="ui")
+# The SPA lives in /frontend (monorepo layout); when only the backend is
+# deployed standalone, set FRONTEND_DIST to a directory containing index.html.
+import os
+STATIC_DIR = Path(os.environ.get("FRONTEND_DIST",
+                                 Path(__file__).resolve().parents[2] / "frontend"))
+if (STATIC_DIR / "index.html").exists():
+    app.mount("/ui", StaticFiles(directory=STATIC_DIR, html=True), name="ui")
 
-
-@app.get("/", include_in_schema=False)
-def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(STATIC_DIR / "index.html")
 
 
 if __name__ == "__main__":

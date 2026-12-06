@@ -1,8 +1,9 @@
 FROM python:3.13-slim
-WORKDIR /srv
-COPY requirements.txt .
+WORKDIR /srv/backend
+COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
+COPY backend/ .
+COPY frontend/ /srv/frontend/
 RUN mkdir -p data
 ENV JWT_SECRET=change-me
 EXPOSE 8000

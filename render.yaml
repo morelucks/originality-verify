@@ -1,10 +1,11 @@
-# Deploy the API (frontend is served by the API at / once deployed).
+# Deploy the backend (it also serves the frontend at / once deployed).
 # Create a Web Service on Render (https://render.com) pointing at this repo.
 services:
   - type: web
-    name: originality-verify
+    name: originality-verify-api
     runtime: python
     plan: free
+    rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
